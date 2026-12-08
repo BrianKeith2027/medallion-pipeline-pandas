@@ -1,23 +1,28 @@
-# spark-medallion-pipeline
-Medallion Architecture data pipeline (Bronze → Silver → Gold) demonstrating lakehouse patterns for data engineering
-# 🏅 Medallion Architecture Pipeline
+# medallion-pipeline-pandas
 
-A data engineering pipeline implementing the **Medallion Architecture** (Bronze → Silver → Gold) pattern used in modern data lakehouses like Databricks and Delta Lake.
+A pandas and Parquet reference implementation of the Medallion Architecture
+(Bronze → Silver → Gold). Same layer contracts as a Spark and Delta Lake build, runnable
+on a laptop with no JVM.
 
 ![Python](https://img.shields.io/badge/Python-3.8+-3776AB?style=flat&logo=python&logoColor=white)
 ![Pandas](https://img.shields.io/badge/Pandas-Data-150458?style=flat&logo=pandas&logoColor=white)
 ![Parquet](https://img.shields.io/badge/Parquet-Storage-50ABF1?style=flat)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
 
+**What this is and is not.** It is a complete, tested, single-machine implementation of the
+three-layer pattern: ingestion with metadata, standardization and validation, business
+aggregations, written to partition-friendly Parquet. It is not a Spark job. There is no
+PySpark or Delta dependency, and the repo was renamed from `spark-medallion-pipeline` to say
+so. The Spark and Delta mapping is in the table at the end; the point of the repo is the
+layer contracts, which are the same either way.
+
 ---
 
 ## 📋 Overview
 
-The Medallion Architecture is a data design pattern used to organize data in a lakehouse. This project demonstrates a complete implementation with:
-
-- **🥉 Bronze Layer:** Raw data ingestion with metadata tracking
-- **🥈 Silver Layer:** Cleaned, validated, and standardized data
-- **🥇 Gold Layer:** Business-level aggregations ready for analytics
+- **🥉 Bronze:** raw ingestion with `_ingestion_timestamp`, `_source_system`, `_file_name`
+- **🥈 Silver:** column standardization, multi-format date parsing, null handling, calculated fields, year/month/day partition columns
+- **🥇 Gold:** daily sales summary, customer metrics with spend rankings, product metrics with revenue rankings
 
 ---
 
@@ -25,12 +30,11 @@ The Medallion Architecture is a data design pattern used to organize data in a l
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    DATA LAKEHOUSE                           │
+│                    DATA LAKEHOUSE (local Parquet)           │
 ├─────────────────────────────────────────────────────────────┤
 │                                                             │
 │  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐     │
 │  │   🥉 BRONZE  │    │   🥈 SILVER  │    │   🥇 GOLD    │     │
-│  │             │    │             │    │             │     │
 │  │ Raw Data    │───▶│ Cleaned     │───▶│ Aggregated  │     │
 │  │ + Metadata  │    │ Validated   │    │ Analytics   │     │
 │  │             │    │ Standardized│    │ Ready       │     │
@@ -39,152 +43,104 @@ The Medallion Architecture is a data design pattern used to organize data in a l
 │  • Parquet format   • Data quality    • Daily summary      │
 │  • Source tracking  • Type conversion • Customer metrics   │
 │  • Ingestion time   • Deduplication   • Product metrics    │
-│                                                             │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 🎯 Features
-
-| Layer | Transformations |
-|-------|-----------------|
-| **🥉 Bronze** | Raw ingestion, metadata tagging, source tracking |
-| **🥈 Silver** | Column standardization, date parsing, null handling, calculated fields |
-| **🥇 Gold** | Daily aggregations, customer analytics, product metrics, rankings |
-
----
-
-## 📊 Gold Layer Outputs
-
-### 1. Daily Sales Summary
-- Total transactions per day/region
-- Gross and net revenue
-- Average order value
-
-### 2. Customer Metrics
-- Total orders and spend per customer
-- First/last purchase dates
-- Customer spend rankings
-
-### 3. Product Metrics
-- Units sold and revenue per product
-- Average pricing and discounts
-- Product revenue rankings
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
+## 🚀 Quick start
 
 ```bash
-pip install pandas numpy pyarrow
+pip install -r requirements.txt
+jupyter notebook Medallion-Pipeline.ipynb     # run all cells
+pytest -q                                      # transformation tests in tests/
 ```
 
-### Run the Pipeline
-
-1. Clone this repository
-2. Open `spark_medallion_pipeline.ipynb` in Jupyter Notebook
-3. Run all cells to execute the full pipeline
+The notebook generates synthetic transactions, writes each layer under
+`medallion_lakehouse/`, and exports the three Gold tables to CSV.
 
 ---
 
-## 📁 Project Structure
+## 📁 Project structure
 
 ```
-spark-medallion-pipeline/
-├── spark_medallion_pipeline.ipynb    # Main pipeline notebook
-├── medallion_lakehouse/              # Generated data directory
-│   ├── bronze/                       # Raw data layer
-│   │   └── transactions/
-│   ├── silver/                       # Cleaned data layer
-│   │   └── transactions/
-│   └── gold/                         # Aggregated data layer
-│       ├── daily_summary/
-│       ├── customer_metrics/
-│       └── product_metrics/
-├── gold_daily_summary.csv            # Exported CSV
-├── gold_customer_metrics.csv         # Exported CSV
-├── gold_product_metrics.csv          # Exported CSV
-└── README.md
+medallion-pipeline-pandas/
+├── Medallion-Pipeline.ipynb          # the pipeline, Bronze → Silver → Gold
+├── config/pipeline_config.yaml       # paths, standardization rules, metadata columns
+├── tests/test_medallion_pipeline.py  # fixtures and tests for each transformation
+├── requirements.txt                  # pandas, numpy, pyarrow, pytest, PyYAML (+ plotting)
+├── medallion_lakehouse/              # generated at run time
+│   ├── bronze/transactions/
+│   ├── silver/transactions/
+│   └── gold/{daily_summary,customer_metrics,product_metrics}/
+└── gold_*.csv                        # exported at run time
 ```
 
 ---
 
-## 🔄 Data Transformations
+## 🔄 Transformations
 
 ### Bronze → Silver
 
-| Transformation | Description |
-|----------------|-------------|
-| Column Standardization | Uppercase customer IDs, title case products |
-| Date Parsing | Handle multiple date formats (YYYY-MM-DD, MM/DD/YYYY, etc.) |
-| Null Handling | Default discount_pct to 0 |
-| Calculated Fields | gross_amount, discount_amount, net_amount |
-| Date Parts | Extract year, month, day for partitioning |
+| transformation | description |
+|---|---|
+| Column standardization | uppercase customer ids with separators removed, title-case product names, normalized regions and statuses |
+| Date parsing | `YYYY-MM-DD`, `MM/DD/YYYY`, `DD-MM-YYYY`, `YYYY/MM/DD` |
+| Null handling | `discount_pct` defaults to 0; notes normalized |
+| Calculated fields | `gross_amount`, `discount_amount`, `net_amount` |
+| Partition columns | `year`, `month`, `day` |
 
 ### Silver → Gold
 
-| Aggregation | Metrics |
-|-------------|---------|
-| Daily Summary | Transaction count, revenue, avg order value |
-| Customer Metrics | Total spend, order count, rankings |
-| Product Metrics | Units sold, revenue, rankings |
+| aggregation | metrics |
+|---|---|
+| Daily summary | transaction count, gross and net revenue, average order value, by day and region |
+| Customer metrics | total orders, total spend, first and last purchase, spend rank |
+| Product metrics | units sold, revenue, average price and discount, revenue rank |
 
 ---
 
-## 📈 Sample Output
+## 🧪 Tests
 
-### Customer Metrics (Top 5)
-| customer_id | total_orders | total_spend | spend_rank |
-|-------------|--------------|-------------|------------|
-| CUST001 | 45 | $12,543.00 | 1 |
-| CUST007 | 42 | $11,892.50 | 2 |
-| CUST003 | 38 | $10,234.75 | 3 |
+`tests/test_medallion_pipeline.py` builds a small raw frame with the messy cases the Silver
+layer has to handle (mixed id formats, four date formats, mixed-case regions and statuses,
+nulls) and asserts each transformation's output. Run with `pytest -q`.
 
 ---
 
-## 🛠️ Tech Stack
+## 🔁 How this maps to Spark and Delta
 
-- **Python 3.8+**
-- **Pandas** - Data manipulation
-- **NumPy** - Numerical operations
-- **Parquet** - Columnar storage format
-- **Jupyter Notebook** - Interactive development
+| here | on Databricks / Spark |
+|---|---|
+| `pd.DataFrame` per layer | `DataFrame` per layer; same column contracts |
+| `to_parquet` with `year/month/day` columns | `write.format("delta").partitionBy("year","month","day")` |
+| metadata columns added in Bronze | same, plus `_metadata` file columns and Auto Loader checkpoints |
+| fixture-based tests | same tests against a local SparkSession, or `pytest` with `chispa` |
+| full rewrite per run | `MERGE INTO` for incremental and CDC loads |
+| no catalog | Unity Catalog for governance and lineage |
 
----
-
-## 💡 Production Considerations
-
-In a production environment, this pipeline would be implemented with:
-
-- **Apache Spark / PySpark** - Distributed processing at scale
-- **Delta Lake** - ACID transactions, time travel, schema enforcement
-- **Databricks** - Managed Spark platform with Unity Catalog
-- **Airflow / Prefect** - Workflow orchestration
-- **Great Expectations** - Data quality validation
+Operationally a production build adds orchestration (Airflow or Databricks Workflows),
+data-quality checks as a gate between layers (Great Expectations or Delta constraints), and
+schema evolution handling. None of that changes the layer contracts above.
 
 ---
 
-## 🔮 Future Improvements
+## 🔮 Future improvements
 
-- [ ] Add incremental/CDC processing
-- [ ] Implement data quality framework
-- [ ] Add unit tests for transformations
-- [ ] Create visualization dashboard
-- [ ] Add schema evolution handling
+- [x] Unit tests for transformations
+- [ ] Incremental and CDC processing
+- [ ] Data-quality gate between layers
+- [ ] Schema evolution handling
+- [ ] A PySpark twin of the notebook with the same tests
 
 ---
 
 ## 👤 Author
 
-**Brian Stratton**  
-Data Engineer | AI/ML Engineer | Doctoral Researcher  
+**Brian Stratton**
+Senior AI Engineer | Data Engineer | Doctoral Researcher, UMD Smith
 [LinkedIn](https://www.linkedin.com/in/briankstratton/) | [GitHub](https://github.com/BrianKeith2027)
-
----
 
 ## 📄 License
 
-This project is licensed under the MIT License.
+MIT
