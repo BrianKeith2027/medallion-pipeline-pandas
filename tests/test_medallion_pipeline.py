@@ -1,5 +1,5 @@
 """
-Unit Tests for Spark Medallion Architecture Pipeline
+Unit tests for the medallion architecture pipeline (pandas reference implementation)
 Author: Brian Stratton
 """
 
@@ -68,7 +68,9 @@ class TestBronzeLayer:
         bronze_df = sample_raw_data.copy()
         bronze_df["_ingestion_timestamp"] = datetime.now()
         assert len(bronze_df) == len(sample_raw_data)
-        assert list(sample_raw_data.columns).sort() != list(bronze_df.columns).sort()
+        # Bronze adds metadata columns and drops nothing: original columns are a strict subset.
+        assert set(sample_raw_data.columns) < set(bronze_df.columns)
+        assert bronze_df[list(sample_raw_data.columns)].equals(sample_raw_data)
 
     def test_parquet_write_read(self, sample_raw_data, temp_lakehouse):
         bronze_df = sample_raw_data.copy()
