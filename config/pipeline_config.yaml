@@ -1,4 +1,4 @@
-# Spark Medallion Pipeline Configuration
+# Medallion Pipeline Configuration (pandas reference implementation)
 # Author: Brian Stratton
 
 pipeline:
